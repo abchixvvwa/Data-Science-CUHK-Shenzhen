@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CSV Stats Explorer</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, sans-serif;
+            background: #0f172a;
+            color: #e2e8f0;
+            min-height: 100vh;
+        }
+        header {
+            background: linear-gradient(135deg, #1e293b, #334155);
+            padding: 24px 40px;
+            border-bottom: 3px solid #3b82f6;
+        }
+        header h1 {
+            font-size: 28px;
+            color: #60a5fa;
+        }
+        header p {
+            color: #94a3b8;
+            margin-top: 4px;
+            font-size: 14px;
+        }
+
+        /* ── Upload Zone ── */
+        .upload-section {
+            max-width: 1000px;
+            margin: 40px auto;
+            padding: 0 20px;
+        }
+        .drop-zone {
+            border: 2px dashed #475569;
+            border-radius: 16px;
+            padding: 60px 20px;
+            text-align: center;
+            transition: all 0.3s;
+            cursor: pointer;
+            background: #1e293b;
+        }
+        .drop-zone:hover, .drop-zone.dragover {
+            border-color: #3b82f6;
+            background: #1e3a5f;
+        }
+        .drop-zone svg {
+            width: 64px; height: 64px;
+            fill: #64748b;
+            margin-bottom: 16px;
+        }
+        .drop-zone p {
+            font-size: 18px;
+            color: #94a3b8;
+        }
+        .drop-zone .filename {
+            color: #3b82f6;
+            font-weight: 600;
+        }
+        #fileInput { display: none; }
+        .btn {
+            display: inline-block;
+            padding: 12px 32px;
+            background: #3b82f6;
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .btn:hover { background: #2563eb; }
+        .btn:disabled { background: #475569; cursor: not-allowed; }
+
+        /* ── Loading ── */
+        .loader {
+            display: none;
+            text-align: center;
+            padding: 40px;
+        }
+        .loader.active { display: block; }
+        .spinner {
+            width: 48px; height: 48px;
+            border: 4px solid #334155;
+            border-top: 4px solid #3b82f6;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 16px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* ── Error ── */
+        .error-msg {
+            display: none;
+            max-width: 1000px;
+            margin: 20px auto;
+            padding: 16px 24px;
+            background: #7f1d1d;
+            border-radius: 8px;
+            color: #fca5a5;
+        }
+        .error-msg.active { display: block; }
+
+        /* ── Results ── */
+        .results { display: none; max-width: 1200px; margin: 0 auto; padding: 0 20px 40px; }
+        .results.active { display: block; }
+
+        .info-bar {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 24px;
+            flex-wrap: wrap;
+        }
+        .info-card {
+            background: #1e293b;
+            padding: 16px 28px;
+            border-radius: 12px;
+            border: 1px solid #334155;
+        }
+        .info-card .label { color: #64748b; font-size: 12px; text-transform: uppercase; }
+        .info-card .value { color: #60a5fa; font-size: 22px; font-weight: 700; margin-top: 4px; }
+
+        .section {
+            background: #1e293b;
+            border-radius: 12px;
+            padding: 24px;
+            margin-bottom: 24px;
+            border: 1px solid #334155;
+        }
+        .section h2 {
+            color: #60a5fa;
+            font-size: 18px;
+            margin-bottom: 16px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #334155;
+        }
+
+        /* ── Tables ── */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+        th, td {
+            padding: 10px 12px;
+            text-align: right;
+            border-bottom: 1px solid #334155;
+        }
+        th {
+            color: #94a3b8;
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            background: #0f172a;
+            position: sticky;
+            top: 0;
+        }
+        td:first-child, th:first-child { text-align: left; color: #cbd5e1; font-weight: 500; }
+        tr:hover td { background: #1e3a5f; }
+        .table-scroll { max-height: 400px; overflow-y: auto; border-radius: 8px; }
+
+        /* ── Charts ── */
+        .chart-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+        }
+        @media (max-width: 800px) { .chart-grid { grid-template-columns: 1fr; } }
+        .chart-box {
+            background: #0f172a;
+            border-radius: 8px;
+            padding: 16px;
+            border: 1px solid #334155;
+        }
+        .chart-box canvas { max-height: 300px; }
+
+        .missing-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            background: #7f1d1d;
+            color: #fca5a5;
+            border-radius: 20px;
+            font-size: 13px;
+            margin: 4px;
+        }
+        .ok-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            background: #14532d;
+            color: #4ade80;
+            border-radius: 20px;
+            font-size: 13px;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>CSV Stats Explorer</h1>
+        <p>Upload a CSV file to view statistics, data preview, and interactive charts</p>
+    </header>
+
+    <!-- Upload -->
+    <div class="upload-section">
+        <div class="drop-zone" id="dropZone">
+            <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+            <p>Drag &amp; drop your CSV here, or <span style="color:#3b82f6">browse</span></p>
+            <p class="filename" id="fileName"></p>
+        </div>
+        <input type="file" id="fileInput" accept=".csv">
+        <div style="text-align:center; margin-top:20px;">
+            <button class="btn" id="uploadBtn" disabled>Analyze</button>
+        </div>
+    </div>
+
+    <div class="loader" id="loader">
+        <div class="spinner"></div>
+        <p>Analyzing data...</p>
+    </div>
+
+    <div class="error-msg" id="errorMsg"></div>
+
+    <!-- Results -->
+    <div class="results" id="results">
+
+        <!-- Info bar -->
+        <div class="info-bar" id="infoBar"></div>
+
+        <!-- Missing values -->
+        <div class="section" id="missingSection">
+            <h2>Missing Values</h2>
+            <div id="missingContent"></div>
+        </div>
+
+        <!-- Statistics -->
+        <div class="section">
+            <h2>Basic Statistics</h2>
+            <div class="table-scroll">
+                <table id="statsTable"></table>
+            </div>
+        </div>
+
+        <!-- Charts -->
+        <div class="section">
+            <h2>Charts</h2>
+            <div class="chart-grid">
+                <div class="chart-box">
+                    <h3 style="color:#94a3b8;font-size:14px;margin-bottom:8px;" id="histTitle">Distribution</h3>
+                    <canvas id="histChart"></canvas>
+                </div>
+                <div class="chart-box">
+                    <h3 style="color:#94a3b8;font-size:14px;margin-bottom:8px;">Column Means</h3>
+                    <canvas id="meansChart"></canvas>
+                </div>
+                <div class="chart-box" id="lineBox" style="display:none; grid-column:1/-1;">
+                    <h3 style="color:#94a3b8;font-size:14px;margin-bottom:8px;" id="lineTitle">Time Series</h3>
+                    <canvas id="lineChart"></canvas>
+                </div>
+                <div class="chart-box" id="corrBox" style="display:none; grid-column:1/-1;">
+                    <h3 style="color:#94a3b8;font-size:14px;margin-bottom:8px;">Correlation Matrix</h3>
+                    <div id="corrTable"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Data preview -->
+        <div class="section">
+            <h2>Data Preview (first 50 rows)</h2>
+            <div class="table-scroll">
+                <table id="previewTable"></table>
+            </div>
+        </div>
+    </div>
+
+<script>
+const COLORS = ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#ec4899','#14b8a6','#f97316'];
+
+let selectedFile = null;
+let charts = {};
+
+// ── File selection ──
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const uploadBtn = document.getElementById('uploadBtn');
+const fileName = document.getElementById('fileName');
+
+dropZone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', (e) => {
+    if (e.target.files.length) { selectedFile = e.target.files[0]; fileName.textContent = selectedFile.name; uploadBtn.disabled = false; }
+});
+dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    if (e.dataTransfer.files.length && e.dataTransfer.files[0].name.endsWith('.csv')) {
+        selectedFile = e.dataTransfer.files[0];
+        fileName.textContent = selectedFile.name;
+        uploadBtn.disabled = false;
+    }
+});
+
+// ── Upload & analyze ──
+uploadBtn.addEventListener('click', async () => {
+    if (!selectedFile) return;
+    const loader = document.getElementById('loader');
+    const errorMsg = document.getElementById('errorMsg');
+    const results = document.getElementById('results');
+
+    loader.classList.add('active');
+    errorMsg.classList.remove('active');
+    results.classList.remove('active');
+    uploadBtn.disabled = true;
+
+    const formData = new FormData();
+    formData.append('file', selectedFile);
+
+    try {
+        const res = await fetch('/upload', { method: 'POST', body: formData });
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+        renderResults(data);
+        results.classList.add('active');
+    } catch (err) {
+        errorMsg.textContent = err.message;
+        errorMsg.classList.add('active');
+    } finally {
+        loader.classList.remove('active');
+        uploadBtn.disabled = false;
+    }
+});
+
+function renderResults(data) {
+    // Destroy old charts
+    Object.values(charts).forEach(c => c && c.destroy());
+    charts = {};
+
+    // Info bar
+    document.getElementById('infoBar').innerHTML = `
+        <div class="info-card"><div class="label">Rows</div><div class="value">${data.shape[0]}</div></div>
+        <div class="info-card"><div class="label">Columns</div><div class="value">${data.shape[1]}</div></div>
+        <div class="info-card"><div class="label">Numeric Cols</div><div class="value">${data.numeric_cols.length}</div></div>
+    `;
+
+    // Missing values
+    const missingKeys = Object.keys(data.missing);
+    document.getElementById('missingContent').innerHTML = missingKeys.length
+        ? missingKeys.map(k => `<span class="missing-badge">${k}: ${data.missing[k]} missing</span>`).join('')
+        : '<span class="ok-badge">No missing values</span>';
+
+    // Stats table
+    renderStatsTable(data.stats);
+
+    // Preview table
+    renderPreviewTable(data.preview);
+
+    // Charts
+    if (data.histogram) renderHistogram(data.histogram);
+    if (data.means) renderMeansChart(data.means);
+    if (data.line_chart) renderLineChart(data.line_chart);
+    if (data.correlation) renderCorrChart(data.correlation);
+}
+
+function renderStatsTable(stats) {
+    const statRows = ['count','mean','std','min','25%','50%','75%','max'];
+    const cols = Object.keys(stats);
+    if (!cols.length) { document.getElementById('statsTable').innerHTML = '<tr><td>No numeric columns</td></tr>'; return; }
+
+    let html = '<thead><tr><th>Metric</th>';
+    cols.forEach(c => html += `<th>${c}</th>`);
+    html += '</tr></thead><tbody>';
+    statRows.forEach(row => {
+        if (!stats[cols[0]][row]) return;
+        html += `<tr><td>${row}</td>`;
+        cols.forEach(c => {
+            let val = stats[c][row];
+            val = typeof val === 'number' ? val.toLocaleString('en-US',{maximumFractionDigits:2}) : val;
+            html += `<td>${val}</td>`;
+        });
+        html += '</tr>';
+    });
+    html += '</tbody>';
+    document.getElementById('statsTable').innerHTML = html;
+}
+
+function renderPreviewTable(rows) {
+    if (!rows.length) return;
+    const cols = Object.keys(rows[0]);
+    let html = '<thead><tr>';
+    cols.forEach(c => html += `<th>${c}</th>`);
+    html += '</tr></thead><tbody>';
+    rows.forEach(row => {
+        html += '<tr>';
+        cols.forEach(c => html += `<td>${row[c] ?? ''}</td>`);
+        html += '</tr>';
+    });
+    html += '</tbody>';
+    document.getElementById('previewTable').innerHTML = html;
+}
+
+function renderHistogram(hist) {
+    document.getElementById('histTitle').textContent = `Distribution: ${hist.column}`;
+    const ctx = document.getElementById('histChart');
+    const labels = hist.edges.slice(0, -1).map((e, i) => `${e.toFixed(1)}-${hist.edges[i+1].toFixed(1)}`);
+    charts.hist = new Chart(ctx, {
+        type: 'bar',
+        data: { labels, datasets: [{ label: 'Frequency', data: hist.counts, backgroundColor: '#3b82f6' }] },
+        options: { responsive: true, plugins: { legend: { display: false } },
+            scales: { x: { ticks: { color: '#64748b', maxTicksLimit: 8 }, grid: { color: '#1e293b' } },
+                      y: { ticks: { color: '#64748b' }, grid: { color: '#1e293b' } } } }
+    });
+}
+
+function renderMeansChart(means) {
+    const ctx = document.getElementById('meansChart');
+    const labels = Object.keys(means);
+    const values = Object.values(means);
+    charts.means = new Chart(ctx, {
+        type: 'bar',
+        data: { labels, datasets: [{ label: 'Mean', data: values, backgroundColor: labels.map((_, i) => COLORS[i % COLORS.length]) }] },
+        options: { responsive: true, plugins: { legend: { display: false } },
+            scales: { x: { ticks: { color: '#64748b' }, grid: { color: '#1e293b' } },
+                      y: { ticks: { color: '#64748b' }, grid: { color: '#1e293b' } } } }
+    });
+}
+
+function renderLineChart(line) {
+    document.getElementById('lineBox').style.display = 'block';
+    document.getElementById('lineTitle').textContent = `${line.value_col} over ${line.date_col}`;
+    const ctx = document.getElementById('lineChart');
+    charts.line = new Chart(ctx, {
+        type: 'line',
+        data: { labels: line.dates, datasets: [{ label: line.value_col, data: line.values, borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.1)', fill: true, tension: 0.1, pointRadius: 0 }] },
+        options: { responsive: true, plugins: { legend: { labels: { color: '#94a3b8' } } },
+            scales: { x: { ticks: { color: '#64748b', maxTicksLimit: 10 }, grid: { color: '#1e293b' } },
+                      y: { ticks: { color: '#64748b' }, grid: { color: '#1e293b' } } } }
+    });
+}
+
+function renderCorrChart(corr) {
+    document.getElementById('corrBox').style.display = 'block';
+    const n = corr.columns.length;
+    let html = '<div class="table-scroll"><table style="font-size:12px;"><thead><tr><th></th>';
+    corr.columns.forEach(c => html += `<th style="text-align:center;">${c}</th>`);
+    html += '</tr></thead><tbody>';
+    corr.columns.forEach((r, i) => {
+        html += `<tr><td style="font-weight:600;">${r}</td>`;
+        corr.columns.forEach((c, j) => {
+            const v = corr.matrix[r][c] || 0;
+            const alpha = Math.abs(v);
+            const bg = v >= 0 ? `rgba(59,130,246,${alpha})` : `rgba(239,68,68,${alpha})`;
+            const txtColor = alpha > 0.5 ? '#fff' : '#94a3b8';
+            html += `<td style="text-align:center;background:${bg};color:${txtColor};">${v.toFixed(2)}</td>`;
+        });
+        html += '</tr>';
+    });
+    html += '</tbody></table></div>';
+    document.getElementById('corrTable').innerHTML = html;
+}
+</script>
+</body>
+</html>
