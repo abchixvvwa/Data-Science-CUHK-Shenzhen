@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CSV Stats Explorer</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #0f172a; color: #e2e8f0; min-height: 100vh; }
+        header { background: linear-gradient(135deg, #1e293b, #334155); padding: 24px 40px; border-bottom: 3px solid #3b82f6; }
+        header h1 { font-size: 28px; color: #60a5fa; }
+        header p { color: #94a3b8; margin-top: 4px; font-size: 14px; }
+        .upload-section { max-width: 1000px; margin: 40px auto; padding: 0 20px; }
+        .drop-zone { border: 2px dashed #475569; border-radius: 16px; padding: 60px 20px; text-align: center; transition: all 0.3s; cursor: pointer; background: #1e293b; }
+        .drop-zone:hover, .drop-zone.dragover { border-color: #3b82f6; background: #1e3a5f; }
+        .drop-zone svg { width: 64px; height: 64px; fill: #64748b; margin-bottom: 16px; }
+        .drop-zone p { font-size: 18px; color: #94a3b8; }
+        .drop-zone .filename { color: #3b82f6; font-weight: 600; }
+        #fileInput { display: none; }
+        .btn { display: inline-block; padding: 12px 32px; background: #3b82f6; color: #fff; border: none; border-radius: 8px; font-size: 16px; cursor: pointer; transition: background 0.2s; }
+        .btn:hover { background: #2563eb; }
+        .btn:disabled { background: #475569; cursor: not-allowed; }
+        .sample-btn { display: inline-block; padding: 10px 24px; background: #1e293b; color: #60a5fa; border: 1px solid #334155; border-radius: 8px; font-size: 14px; cursor: pointer; margin-top: 16px; }
+        .sample-btn:hover { background: #334155; }
+        .loader { display: none; text-align: center; padding: 40px; }
+        .loader.active { display: block; }
+        .spinner { width: 48px; height: 48px; border: 4px solid #334155; border-top: 4px solid #3b82f6; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 16px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .error-msg { display: none; max-width: 1000px; margin: 20px auto; padding: 16px 24px; background: #7f1d1d; border-radius: 8px; color: #fca5a5; }
+        .error-msg.active { display: block; }
+        .results { display: none; max-width: 1200px; margin: 0 auto; padding: 0 20px 40px; }
+        .results.active { display: block; }
+        .info-bar { display: flex; gap: 20px; margin-bottom: 24px; flex-wrap: wrap; }
+        .info-card { background: #1e293b; padding: 16px 28px; border-radius: 12px; border: 1px solid #334155; }
+        .info-card .label { color: #64748b; font-size: 12px; text-transform: uppercase; }
+        .info-card .value { color: #60a5fa; font-size: 22px; font-weight: 700; margin-top: 4px; }
+        .section { background: #1e293b; border-radius: 12px; padding: 24px; margin-bottom: 24px; border: 1px solid #334155; }
+        .section h2 { color: #60a5fa; font-size: 18px; margin-bottom: 16px; padding-bottom: 8px; border-bottom: 1px solid #334155; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { padding: 10px 12px; text-align: right; border-bottom: 1px solid #334155; }
+        th { color: #94a3b8; font-weight: 600; text-transform: uppercase; font-size: 11px; background: #0f172a; position: sticky; top: 0; }
+        td:first-child, th:first-child { text-align: left; color: #cbd5e1; font-weight: 500; }
+        tr:hover td { background: #1e3a5f; }
+        .table-scroll { max-height: 400px; overflow-y: auto; border-radius: 8px; }
+        .chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+        @media (max-width: 800px) { .chart-grid { grid-template-columns: 1fr; } }
+        .chart-box { background: #0f172a; border-radius: 8px; padding: 16px; border: 1px solid #334155; }
+        .chart-box canvas { max-height: 300px; }
+        .missing-badge { display: inline-block; padding: 4px 12px; background: #7f1d1d; color: #fca5a5; border-radius: 20px; font-size: 13px; margin: 4px; }
+        .ok-badge { display: inline-block; padding: 4px 12px; background: #14532d; color: #4ade80; border-radius: 20px; font-size: 13px; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>CSV Stats Explorer</h1>
+        <p>Upload a CSV file to view statistics, data preview, and interactive charts — runs entirely in your browser</p>
+    </header>
+    <div class="upload-section">
+        <div class="drop-zone" id="dropZone">
+            <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+            <p>Drag &amp; drop your CSV here, or <span style="color:#3b82f6">browse</span></p>
+            <p class="filename" id="fileName"></p>
+        </div>
+        <input type="file" id="fileInput" accept=".csv">
+        <div style="text-align:center; margin-top:20px;">
+            <button class="btn" id="analyzeBtn" disabled>Analyze</button>
+        </div>
+        <div style="text-align:center; margin-top:12px;">
+            <button class="sample-btn" id="sampleBtn">Or try with sample stock data</button>
+        </div>
+    </div>
+    <div class="loader" id="loader"><div class="spinner"></div><p>Analyzing data...</p></div>
+    <div class="error-msg" id="errorMsg"></div>
+    <div class="results" id="results">
+        <div class="info-bar" id="infoBar"></div>
+        <div class="section" id="missingSection"><h2>Missing Values</h2><div id="missingContent"></div></div>
+        <div class="section"><h2>Basic Statistics</h2><div class="table-scroll"><table id="statsTable"></table></div></div>
+        <div class="section"><h2>Charts</h2><div class="chart-grid">
+            <div class="chart-box"><h3 style="color:#94a3b8;font-size:14px;margin-bottom:8px;" id="histTitle">Distribution</h3><canvas id="histChart"></canvas></div>
+            <div class="chart-box"><h3 style="color:#94a3b8;font-size:14px;margin-bottom:8px;">Column Means</h3><canvas id="meansChart"></canvas></div>
+            <div class="chart-box" id="lineBox" style="display:none; grid-column:1/-1;"><h3 style="color:#94a3b8;font-size:14px;margin-bottom:8px;" id="lineTitle">Time Series</h3><canvas id="lineChart"></canvas></div>
+            <div class="chart-box" id="corrBox" style="display:none; grid-column:1/-1;"><h3 style="color:#94a3b8;font-size:14px;margin-bottom:8px;">Correlation Matrix</h3><div id="corrTable"></div></div>
+        </div></div>
+        <div class="section"><h2>Data Preview (first 50 rows)</h2><div class="table-scroll"><table id="previewTable"></table></div></div>
+    </div>
+<script>
+const COLORS = ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#ec4899','#14b8a6','#f97316'];
+let selectedFile = null;
+let charts = {};
+
+// ── CSV Parser (handles quoted fields) ──
+function parseCSV(text) {
+    const lines = text.trim().split(/\r?\n/);
+    const headers = parseCSVLine(lines[0]);
+    const rows = [];
+    for (let i = 1; i < lines.length; i++) {
+        if (!lines[i].trim()) continue;
+        const values = parseCSVLine(lines[i]);
+        const row = {};
+        headers.forEach((h, j) => { row[h] = values[j] !== undefined ? values[j] : null; });
+        rows.push(row);
+    }
+    return { headers, rows };
+}
+function parseCSVLine(line) {
+    const result = [];
+    let current = '', inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"' && line[i+1] === '"') { current += '"'; i++; }
+        else if (ch === '"') { inQuotes = !inQuotes; }
+        else if (ch === ',' && !inQuotes) { result.push(current); current = ''; }
+        else { current += ch; }
+    }
+    result.push(current);
+    return result;
+}
+
+// ── Statistics ──
+function computeStats(rows, numericCols) {
+    const stats = {};
+    numericCols.forEach(col => {
+        const values = rows.map(r => parseFloat(r[col])).filter(v => !isNaN(v));
+        const n = values.length;
+        if (n === 0) return;
+        const sorted = [...values].sort((a, b) => a - b);
+        const sum = values.reduce((a, b) => a + b, 0);
+        const mean = sum / n;
+        const variance = values.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1);
+        const std = Math.sqrt(variance);
+        stats[col] = {
+            count: n, mean, std,
+            min: sorted[0],
+            '25%': sorted[Math.floor(n * 0.25)],
+            '50%': sorted[Math.floor(n * 0.5)],
+            '75%': sorted[Math.floor(n * 0.75)],
+            max: sorted[n - 1]
+        };
+    });
+    return stats;
+}
+
+function detectNumericCols(headers, rows) {
+    return headers.filter(h => {
+        let numCount = 0, total = 0;
+        for (const r of rows.slice(0, 50)) {
+            if (r[h] === null || r[h] === '') continue;
+            total++;
+            if (!isNaN(parseFloat(r[h]))) numCount++;
+        }
+        return total > 0 && numCount / total > 0.8;
+    });
+}
+
+function detectDateCol(headers) {
+    return headers.find(h => /date|time/i.test(h));
+}
+
+function histogram(values, bins = 20) {
+    const min = Math.min(...values), max = Math.max(...values);
+    const width = (max - min) / bins || 1;
+    const edges = [], counts = new Array(bins).fill(0);
+    for (let i = 0; i <= bins; i++) edges.push(min + i * width);
+    values.forEach(v => {
+        let idx = Math.floor((v - min) / width);
+        if (idx >= bins) idx = bins - 1;
+        counts[idx]++;
+    });
+    return { edges, counts };
+}
+
+function correlation(rows, cols) {
+    const matrix = {};
+    cols.forEach(c1 => {
+        matrix[c1] = {};
+        cols.forEach(c2 => {
+            const pairs = rows.map(r => [parseFloat(r[c1]), parseFloat(r[c2])]).filter(p => !isNaN(p[0]) && !isNaN(p[1]));
+            const n = pairs.length;
+            if (n === 0) { matrix[c1][c2] = 0; return; }
+            const m1 = pairs.reduce((a, p) => a + p[0], 0) / n;
+            const m2 = pairs.reduce((a, p) => a + p[1], 0) / n;
+            let num = 0, d1 = 0, d2 = 0;
+            pairs.forEach(p => { num += (p[0]-m1)*(p[1]-m2); d1 += (p[0]-m1)**2; d2 += (p[1]-m2)**2; });
+            matrix[c1][c2] = d1 && d2 ? num / Math.sqrt(d1 * d2) : 0;
+        });
+    });
+    return matrix;
+}
+
+// ── File handling ──
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const analyzeBtn = document.getElementById('analyzeBtn');
+const fileName = document.getElementById('fileName');
+const sampleBtn = document.getElementById('sampleBtn');
+
+dropZone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', e => { if (e.target.files.length) { selectedFile = e.target.files[0]; fileName.textContent = selectedFile.name; analyzeBtn.disabled = false; } });
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+    e.preventDefault(); dropZone.classList.remove('dragover');
+    if (e.dataTransfer.files.length && e.dataTransfer.files[0].name.endsWith('.csv')) { selectedFile = e.dataTransfer.files[0]; fileName.textContent = selectedFile.name; analyzeBtn.disabled = false; }
+});
+
+sampleBtn.addEventListener('click', () => {
+    const csv = `symbol,date,open,high,low,close,volume
+AAPL,2025-07-01,205.62,209.14,205.09,206.77,78788866
+AAPL,2025-07-02,207.86,212.29,207.09,211.39,67941811
+AAPL,2025-07-03,211.10,213.60,210.76,212.50,34707833
+AAPL,2025-07-07,211.63,215.18,207.75,208.90,50228984
+AAPL,2025-07-08,209.05,210.38,207.40,208.96,42848928
+MSFT,2025-07-01,492.91,494.49,487.42,488.49,19944944
+MSFT,2025-07-02,486.43,489.94,485.14,487.53,16319540
+MSFT,2025-07-03,490.25,496.57,489.88,495.28,13876822
+MSFT,2025-07-07,494.70,498.00,487.00,489.72,18436756
+MSFT,2025-07-08,489.50,492.00,484.50,488.00,15678234
+GOOGL,2025-07-01,174.89,175.24,172.68,174.99,35904305
+GOOGL,2025-07-02,174.69,178.01,174.22,177.79,29128886
+GOOGL,2025-07-03,177.65,178.82,176.20,178.68,21445819
+GOOGL,2025-07-07,178.50,181.20,177.00,180.50,25432100
+GOOGL,2025-07-08,180.00,182.30,179.00,181.20,22987654`;
+    selectedFile = new File([csv], 'sample_stock_data.csv', { type: 'text/csv' });
+    fileName.textContent = 'sample_stock_data.csv';
+    analyzeBtn.disabled = false;
+});
+
+analyzeBtn.addEventListener('click', () => {
+    if (!selectedFile) return;
+    const loader = document.getElementById('loader');
+    const errorMsg = document.getElementById('errorMsg');
+    const results = document.getElementById('results');
+    loader.classList.add('active'); errorMsg.classList.remove('active'); results.classList.remove('active'); analyzeBtn.disabled = true;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        try {
+            const text = e.target.result;
+            const { headers, rows } = parseCSV(text);
+            if (!rows.length) throw new Error('CSV file is empty.');
+            const numericCols = detectNumericCols(headers, rows);
+            const dateCol = detectDateCol(headers);
+            const stats = computeStats(rows, numericCols);
+            const missing = {};
+            headers.forEach(h => { const cnt = rows.filter(r => r[h] === null || r[h] === '').length; if (cnt > 0) missing[h] = cnt; });
+            // Render
+            Object.values(charts).forEach(c => c && c.destroy()); charts = {};
+            results.classList.add('active');
+            // Info bar
+            document.getElementById('infoBar').innerHTML = `
+                <div class="info-card"><div class="label">Rows</div><div class="value">${rows.length}</div></div>
+                <div class="info-card"><div class="label">Columns</div><div class="value">${headers.length}</div></div>
+                <div class="info-card"><div class="label">Numeric Cols</div><div class="value">${numericCols.length}</div></div>`;
+            // Missing
+            const missingKeys = Object.keys(missing);
+            document.getElementById('missingContent').innerHTML = missingKeys.length
+                ? missingKeys.map(k => `<span class="missing-badge">${k}: ${missing[k]} missing</span>`).join('')
+                : '<span class="ok-badge">No missing values</span>';
+            // Stats table
+            const statRows = ['count','mean','std','min','25%','50%','75%','max'];
+            if (!numericCols.length) { document.getElementById('statsTable').innerHTML = '<tr><td>No numeric columns</td></tr>'; }
+            else {
+                let html = '<thead><tr><th>Metric</th>';
+                numericCols.forEach(c => html += `<th>${c}</th>`);
+                html += '</tr></thead><tbody>';
+                statRows.forEach(row => {
+                    html += `<tr><td>${row}</td>`;
+                    numericCols.forEach(c => {
+                        let v = stats[c][row];
+                        v = typeof v === 'number' ? v.toLocaleString('en-US', {maximumFractionDigits: 4}) : v;
+                        html += `<td>${v}</td>`;
+                    });
+                    html += '</tr>';
+                });
+                html += '</tbody>';
+                document.getElementById('statsTable').innerHTML = html;
+            }
+            // Preview table
+            const previewRows = rows.slice(0, 50);
+            let phtml = '<thead><tr>';
+            headers.forEach(c => phtml += `<th>${c}</th>`);
+            phtml += '</tr></thead><tbody>';
+            previewRows.forEach(row => { phtml += '<tr>'; headers.forEach(c => phtml += `<td>${row[c] ?? ''}</td>`); phtml += '</tr>'; });
+            phtml += '</tbody>';
+            document.getElementById('previewTable').innerHTML = phtml;
+            // Histogram
+            if (numericCols.length) {
+                const firstNum = numericCols[0];
+                const vals = rows.map(r => parseFloat(r[firstNum])).filter(v => !isNaN(v));
+                const hist = histogram(vals);
+                document.getElementById('histTitle').textContent = `Distribution: ${firstNum}`;
+                const labels = hist.edges.slice(0, -1).map((e, i) => `${e.toFixed(1)}-${hist.edges[i+1].toFixed(1)}`);
+                charts.hist = new Chart(document.getElementById('histChart'), {
+                    type: 'bar', data: { labels, datasets: [{ data: hist.counts, backgroundColor: '#3b82f6' }] },
+                    options: { responsive: true, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: '#64748b', maxTicksLimit: 8 }, grid: { color: '#1e293b' } }, y: { ticks: { color: '#64748b' }, grid: { color: '#1e293b' } } } }
+                });
+            }
+            // Means chart
+            if (numericCols.length) {
+                const means = numericCols.map(c => ({ label: c, value: stats[c].mean }));
+                charts.means = new Chart(document.getElementById('meansChart'), {
+                    type: 'bar', data: { labels: means.map(m => m.label), datasets: [{ data: means.map(m => m.value), backgroundColor: means.map((_, i) => COLORS[i % COLORS.length]) }] },
+                    options: { responsive: true, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: '#64748b' }, grid: { color: '#1e293b' } }, y: { ticks: { color: '#64748b' }, grid: { color: '#1e293b' } } } }
+                });
+            }
+            // Line chart
+            if (dateCol && numericCols.length) {
+                const firstNum = numericCols[0];
+                const sortedRows = [...rows].filter(r => r[dateCol]).sort((a, b) => new Date(a[dateCol]) - new Date(b[dateCol]));
+                document.getElementById('lineBox').style.display = 'block';
+                document.getElementById('lineTitle').textContent = `${firstNum} over ${dateCol}`;
+                charts.line = new Chart(document.getElementById('lineChart'), {
+                    type: 'line',
+                    data: { labels: sortedRows.map(r => r[dateCol]), datasets: [{ label: firstNum, data: sortedRows.map(r => parseFloat(r[firstNum])), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.1)', fill: true, tension: 0.1, pointRadius: 0 }] },
+                    options: { responsive: true, plugins: { legend: { labels: { color: '#94a3b8' } } }, scales: { x: { ticks: { color: '#64748b', maxTicksLimit: 10 }, grid: { color: '#1e293b' } }, y: { ticks: { color: '#64748b' }, grid: { color: '#1e293b' } } } }
+                });
+            } else { document.getElementById('lineBox').style.display = 'none'; }
+            // Correlation
+            if (numericCols.length >= 2) {
+                document.getElementById('corrBox').style.display = 'block';
+                const corr = correlation(rows, numericCols);
+                let html = '<div class="table-scroll"><table style="font-size:12px;"><thead><tr><th></th>';
+                numericCols.forEach(c => html += `<th style="text-align:center;">${c}</th>`);
+                html += '</tr></thead><tbody>';
+                numericCols.forEach(r => {
+                    html += `<tr><td style="font-weight:600;">${r}</td>`;
+                    numericCols.forEach(c => {
+                        const v = corr[r][c] || 0;
+                        const alpha = Math.abs(v);
+                        const bg = v >= 0 ? `rgba(59,130,246,${alpha})` : `rgba(239,68,68,${alpha})`;
+                        const tc = alpha > 0.5 ? '#fff' : '#94a3b8';
+                        html += `<td style="text-align:center;background:${bg};color:${tc};">${v.toFixed(2)}</td>`;
+                    });
+                    html += '</tr>';
+                });
+                html += '</tbody></table></div>';
+                document.getElementById('corrTable').innerHTML = html;
+            } else { document.getElementById('corrBox').style.display = 'none'; }
+        } catch (err) {
+            document.getElementById('errorMsg').textContent = err.message;
+            document.getElementById('errorMsg').classList.add('active');
+        } finally {
+            loader.classList.remove('active'); analyzeBtn.disabled = false;
+        }
+    };
+    reader.readAsText(selectedFile);
+});
+</script>
+</body>
+</html>
